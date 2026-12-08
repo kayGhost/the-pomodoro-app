@@ -183,25 +183,29 @@ async function schedule() {
   try {
     initEls();
     const ph = (S.endAt - Date.now()) % 1000;
-    tickEl.currentTime = ph ? 1 - ph / 1000 : 0;
+    tickEl.currentTime = tickPos();
     await tickEl.play();
   } catch (e) { $('note').textContent = 'Sound blocked: ' + (e && e.name) + '. Check media volume.'; }
 }
 function b64wav(rate, secs, fn) {
-  const n = Math.floor(rate * secs), b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+  const n = Math.floor(rate * secs), b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer);
   const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true);
-  v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
-  for (let i = 0; i < n; i++) b[44 + i] = Math.max(0, Math.min(255, 128 + Math.round(fn(i / rate) * 127)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, fn(i / rate))) * 32767), true);
   let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
   return 'data:audio/wav;base64,' + btoa(s);
 }
 let tickEl, alarmEl;
+// where in the 2-second tick/tock loop the audio should be right now (tick lands exactly when the displayed second changes)
+function tickPos() { const l = S.endAt - Date.now(); return ((((-l / 1000) % 2) + 2) % 2 + 0.06) % 2; }
 function initEls() {
   if (tickEl) return;
   const R = 22050;
-  tickEl = new Audio(b64wav(R, 1, t => t < 0.08 ? (Math.exp(-t * 110) * (Math.random() * 2 - 1) * 0.7 + Math.exp(-t * 60) * Math.sin(6.283 * 480 * t) * 0.6) : 0));
+  const ring = (t, base, a) => [1, 1.9, 3.1].reduce((sum, m, i) => sum + Math.sin(6.2832 * base * m * t) * Math.exp(-t * 140 * (1 + i * 0.6)) * a / (i + 1), 0);
+  const clk = (t, base, a) => t < 0 ? 0 : ring(t, base, a) + (t < 0.004 ? (Math.random() * 2 - 1) * a * 0.5 * (1 - t / 0.004) : 0);
+  tickEl = new Audio(b64wav(44100, 2, t => clk(t, 1050, 0.9) + clk(t - 1, 780, 0.75)));
   tickEl.loop = true; tickEl.volume = 1;
   alarmEl = new Audio(b64wav(R, 7, t => {
     const r = t % 2.2, k = Math.floor(r / 0.25);
@@ -249,7 +253,7 @@ function render() {
 function logSession(done) {
   const mins = Math.round((S.total - (done ? 0 : S.left)) / 60000 * 10) / 10;
   const focused = done ? S.total : S.total - S.left;
-  if (focused >= 30000) log.push({ t: Date.now(), ms: Math.round(focused), done });
+  if (focused >= 3000) log.push({ t: Date.now(), ms: Math.round(focused), done });
   save(LKEY, log);
 }
 function resetState() { S = { total: BASE, left: BASE, endAt: 0, running: false, started: false }; persist(); clearSound(); releaseWake(); render(); }
@@ -308,6 +312,7 @@ setInterval(() => {
   if (S.running) {
     if (S.endAt - Date.now() <= 0) complete();
     else {
+      if (tickEl && !tickEl.paused) { const p = tickPos(); let d = p - tickEl.currentTime; d = (((d + 1) % 2) + 2) % 2 - 1; if (Math.abs(d) > 0.07) { try { tickEl.currentTime = p; } catch {} } }
       if (horizon - Date.now() < 120000) schedule();
       render();
     }
@@ -318,6 +323,7 @@ setInterval(() => {
 const COLORS = ['#ff5d73', '#ffb627', '#3ddc97', '#4cc9f0', '#a78bfa', '#ff8fab', '#b8f35e'];
 const dayKey = d => { d = new Date(d); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
 const mins = ms => Math.round(ms / 60000);
+const dur = ms => ms < 60000 ? Math.round(ms / 1000) + 's' : hm(mins(ms));
 const hm = m => m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm';
 
 function drawStats() {
@@ -338,13 +344,13 @@ function drawStats() {
   const avg = log.length ? mins(total / log.length) : 0;
 
   const cards = [
-    ['Today', hm(mins(today)), COLORS[0]], ['This week', hm(mins(week)), COLORS[1]],
+    ['Today', dur(today), COLORS[0]], ['This week', dur(week), COLORS[1]],
     ['Day streak', streak, COLORS[2]], ['Sessions', log.length, COLORS[3]],
-    ['All time', hm(mins(total)), COLORS[4]], ['Avg session', hm(avg), COLORS[5]]
+    ['All time', dur(total), COLORS[4]], ['Avg session', dur(log.length ? total / log.length : 0), COLORS[5]]
   ];
   $('cards').innerHTML = cards.map(([l, v, c]) => `<div class="stat" style="background:${c}"><b>${v}</b><span>${l}</span></div>`).join('');
 
-  const vals = days.map(d => mins(byDay[dayKey(d)] || 0)), mx = Math.max(1, ...vals);
+  const vals = days.map(d => Math.round((byDay[dayKey(d)] || 0) / 6000) / 10), mx = Math.max(1, ...vals);
   $('week').innerHTML = days.map((d, i) =>
     `<div class="col"><em>${vals[i] || ''}</em><i style="height:${(vals[i] / mx) * 100}%;background:${COLORS[i]}"></i>${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</div>`).join('');
 
