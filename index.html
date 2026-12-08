@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Focus</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Focus: a minimal Pomodoro timer with analytics.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#000;--fg:#fff;--dim:#8a8a8a;--line:#262626;--card:#0f0f0f}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:"Helvetica Neue",Inter,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 24px}
+.logo{font-size:22px;font-weight:600;letter-spacing:-.02em}
+nav{display:flex;gap:4px;border:1px solid var(--line);border-radius:99px;padding:3px}
+nav button{background:none;border:0;color:var(--dim);font:inherit;font-size:14px;padding:8px 16px;border-radius:99px;cursor:pointer}
+nav button.on{background:var(--fg);color:var(--bg)}
+main{flex:1;overflow-y:auto;padding:0 24px 32px;max-width:560px;width:100%;margin:0 auto}
+.view{display:none}.view.on{display:block}
+#timer.on{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:calc(100% - 8px)}
+.state{color:var(--dim);font-size:14px;height:20px;margin-bottom:8px}
+.time{font-size:clamp(72px,24vw,132px);font-weight:200;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1}
+.bar{width:100%;max-width:340px;height:2px;background:var(--line);margin:32px 0 40px;border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--fg);transition:width .3s linear}
+.row{display:flex;gap:12px;align-items:center;justify-content:center}
+.btn{font:inherit;font-size:16px;border-radius:99px;border:1px solid var(--fg);background:none;color:var(--fg);padding:16px 28px;cursor:pointer}
+.btn.main{background:var(--fg);color:var(--bg);min-width:140px;font-weight:600}
+.btn:active{transform:scale(.97)}
+.btn:focus-visible,nav button:focus-visible{outline:2px solid var(--fg);outline-offset:3px}
+.sub{margin-top:28px;display:flex;gap:20px}
+.link{background:none;border:0;color:var(--dim);font:inherit;font-size:14px;cursor:pointer;padding:6px}
+.link:hover{color:var(--fg)}
+.note{color:var(--dim);font-size:12px;margin-top:28px;text-align:center;max-width:300px;line-height:1.5}
+/* analytics */
+h2{font-size:15px;font-weight:500;color:var(--dim);margin:28px 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{border-radius:20px;padding:18px;color:#000}
+.stat b{display:block;font-size:34px;font-weight:600;letter-spacing:-.03em}
+.stat span{font-size:13px;opacity:.75}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:150px}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:11px;color:var(--dim);gap:6px}
+.col i{width:100%;border-radius:8px 8px 3px 3px;min-height:3px}
+.col em{font-style:normal;color:var(--fg);font-size:11px}
+.hours{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;align-items:end;height:70px}
+.hours i{border-radius:3px;min-height:3px}
+.legend{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:6px}
+.ring{display:flex;align-items:center;gap:20px}
+.ring svg{width:96px;height:96px;flex:none}
+.ring p{margin:0 0 4px;font-size:14px;color:var(--dim)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
+.clear{margin-top:28px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Focus</div>
+  <nav><button id="tTimer" class="on">Timer</button><button id="tStats">Analytics</button></nav>
+</header>
+<main>
+  <section id="timer" class="view on">
+    <div class="state" id="state">Ready</div>
+    <div class="time" id="time">25:00</div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="row">
+      <button class="btn" id="add" aria-label="Add one minute">+1 min</button>
+      <button class="btn main" id="go">Start</button>
+    </div>
+    <div class="sub">
+      <button class="link" id="reset">Reset</button>
+      <button class="link" id="finish">End session</button>
+      <button class="link" id="test">Test sound</button>
+    </div>
+    <p class="note" id="note">Tap Start to begin. Keep the app open in the background and your screen can turn off.</p>
+  </section>
+
+  <section id="stats" class="view">
+    <h2>Today and overall</h2>
+    <div class="grid" id="cards"></div>
+    <h2>Last 7 days (minutes)</h2>
+    <div class="panel"><div class="bars" id="week"></div></div>
+    <h2>When you focus</h2>
+    <div class="panel"><div class="hours" id="hours"></div>
+      <div class="legend"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span></div></div>
+    <h2>Completion</h2>
+    <div class="panel ring" id="ring"></div>
+    <div class="clear"><button class="link" id="wipe">Erase all data</button></div>
+  </section>
+</main>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const BASE = 25 * 60000;
+const SKEY = 'focus.state.v1', LKEY = 'focus.log.v1';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+let S = load(SKEY, null) || { total: BASE, left: BASE, endAt: 0, running: false, started: false };
+let log = load(LKEY, []);
+const persist = () => save(SKEY, S);
+
+/* ---------- audio: ticks are scheduled on the audio clock so they keep going when JS is throttled ---------- */
+let ctx, master, keepAlive, horizon = 0;
+function audio() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // silent looping tone keeps the audio session alive in the background
+    master = ctx.createGain(); master.connect(ctx.destination);
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    g.gain.value = 0.0001; o.connect(g).connect(ctx.destination); o.start(); keepAlive = o;
+  }
+  if (ctx.state !== 'running') ctx.resume();
+  unlock();
+  return ctx;
+}
+let silent;
+function silentWav() {
+  const n = 800, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+  let s = ''; b.forEach(x => s += String.fromCharCode(x));
+  return 'data:audio/wav;base64,' + btoa(s);
+}
+// lets sound play even with the iPhone silent switch on, and keeps audio alive in the background
+function unlock() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  try {
+    if (!silent) { silent = new Audio(silentWav()); silent.loop = true; silent.setAttribute('playsinline', ''); }
+    silent.play().catch(() => {});
+  } catch {}
+}
+let noiseBuf;
+function noise() {
+  if (!noiseBuf) {
+    const len = Math.floor(ctx.sampleRate * 0.05);
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  }
+  return noiseBuf;
+}
+function tick(at, strong) {
+  // wooden clock tick: noise click + short low knock
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noise(); f.type = 'bandpass'; f.frequency.value = strong ? 1400 : 2000; f.Q.value = 1.2;
+  g.gain.value = 2.2; s.connect(f).connect(g).connect(master); s.start(at);
+  const o = ctx.createOscillator(), og = ctx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(strong ? 420 : 520, at);
+  og.gain.setValueAtTime(0.0001, at);
+  og.gain.exponentialRampToValueAtTime(0.7, at + 0.003);
+  og.gain.exponentialRampToValueAtTime(0.0001, at + 0.07);
+  o.connect(og).connect(master); o.start(at); o.stop(at + 0.1);
+}
+function chime(at) {
+  // alarm: three rising chimes, repeated three times
+  for (let r = 0; r < 3; r++) [880, 1175, 1568].forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = at + r * 2.2 + i * 0.25;
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.9, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 1.2);
+  });
+}
+function clearSound() {
+  try { tickEl && tickEl.pause(); } catch {}
+  if (master) { try { master.disconnect(); } catch {} }
+  if (ctx) { master = ctx.createGain(); master.connect(ctx.destination); }
+}
+async function schedule() {
+  if (!S.running) return;
+  horizon = Infinity;
+  if (tickEl && !tickEl.paused) return;
+  try {
+    initEls();
+    const ph = (S.endAt - Date.now()) % 1000;
+    tickEl.currentTime = ph ? 1 - ph / 1000 : 0;
+    await tickEl.play();
+  } catch (e) { $('note').textContent = 'Sound blocked: ' + (e && e.name) + '. Check media volume.'; }
+}
+function b64wav(rate, secs, fn) {
+  const n = Math.floor(rate * secs), b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) b[44 + i] = Math.max(0, Math.min(255, 128 + Math.round(fn(i / rate) * 127)));
+  let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  return 'data:audio/wav;base64,' + btoa(s);
+}
+let tickEl, alarmEl;
+function initEls() {
+  if (tickEl) return;
+  const R = 22050;
+  tickEl = new Audio(b64wav(R, 1, t => t < 0.08 ? (Math.exp(-t * 110) * (Math.random() * 2 - 1) * 0.7 + Math.exp(-t * 60) * Math.sin(6.283 * 480 * t) * 0.6) : 0));
+  tickEl.loop = true; tickEl.volume = 1;
+  alarmEl = new Audio(b64wav(R, 7, t => {
+    const r = t % 2.2, k = Math.floor(r / 0.25);
+    if (t > 6.9 || k > 2 || r > 0.75 + 1.0) return 0;
+    const f = [880, 1175, 1568][k], d = r - k * 0.25;
+    return Math.exp(-d * 3) * Math.sin(6.283 * f * t) * 0.9 * (d < 0.01 ? d / 0.01 : 1);
+  }));
+  try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Focus', artist: 'Timer running' }); } catch {}
+}
+function playAlarm() {
+  try { initEls(); tickEl.pause(); alarmEl.currentTime = 0; alarmEl.play().catch(() => {}); } catch {}
+}
+async function legacySchedule() {
+  if (!S.running) return;
+  audio();
+  try { await ctx.resume(); } catch {}
+  if (!S.running) return;
+  clearSound();
+  const now = Date.now(), left = S.endAt - now;
+  const t0 = ctx.currentTime;
+  let ms = left % 1000 || 1000;
+  const maxMs = Math.min(left, 15 * 60000);
+  for (let m = ms; m <= maxMs; m += 1000) tick(t0 + m / 1000, false);
+  if (left <= 15 * 60000) chime(t0 + left / 1000);
+  horizon = now + maxMs;
+}
+
+/* ---------- timer logic ---------- */
+const fmt = ms => {
+  const s = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(s / 60);
+  return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+};
+const remaining = () => S.running ? Math.max(0, S.endAt - Date.now()) : S.left;
+
+function render() {
+  const r = remaining();
+  $('time').textContent = fmt(r);
+  const done = S.started ? 1 - r / S.total : 0;
+  $('prog').style.width = (done * 100).toFixed(2) + '%';
+  $('go').textContent = S.running ? 'Pause' : (S.started ? 'Resume' : 'Start');
+  $('state').textContent = S.running ? 'Focusing' : (S.started ? 'Paused' : 'Ready');
+  document.title = S.running ? fmt(r) + ' · Focus' : 'Focus';
+}
+
+function logSession(done) {
+  const mins = Math.round((S.total - (done ? 0 : S.left)) / 60000 * 10) / 10;
+  const focused = done ? S.total : S.total - S.left;
+  if (focused >= 30000) log.push({ t: Date.now(), ms: Math.round(focused), done });
+  save(LKEY, log);
+}
+function resetState() { S = { total: BASE, left: BASE, endAt: 0, running: false, started: false }; persist(); clearSound(); releaseWake(); render(); }
+
+function start() {
+  audio();
+  S.endAt = Date.now() + S.left; S.running = true; S.started = true;
+  persist(); schedule(); requestWake(); render();
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+}
+function pause() {
+  S.left = Math.max(0, S.endAt - Date.now()); S.running = false;
+  persist(); clearSound(); releaseWake(); render();
+}
+function complete() {
+  playAlarm();
+  S.running = false; S.left = 0; render();
+  logSession(true);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('Focus', { body: 'Session complete.' }); } catch {}
+  }
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  S.started = false; S.total = BASE; S.left = BASE; S.endAt = 0; persist(); releaseWake();
+  setTimeout(() => { render(); drawStats(); }, 50);
+  $('state').textContent = 'Session complete';
+  $('note').textContent = 'Nice work. Start again when you are ready.';
+}
+
+$('go').onclick = () => S.running ? pause() : start();
+$('add').onclick = () => {
+  audio();
+  if (S.running) S.endAt += 60000; else S.left += 60000;
+  S.total += 60000; persist();
+  if (S.running) schedule();
+  render();
+};
+$('reset').onclick = () => { if (S.started) logSession(false); resetState(); $('note').textContent = 'Timer reset.'; };
+$('finish').onclick = () => {
+  if (!S.started) return;
+  if (S.running) S.left = Math.max(0, S.endAt - Date.now());
+  logSession(false); resetState(); drawStats(); $('note').textContent = 'Session saved to analytics.';
+};
+
+/* ---------- keep running while screen is off / other apps ---------- */
+let wake;
+async function requestWake() { try { if ('wakeLock' in navigator && S.running) wake = await navigator.wakeLock.request('screen'); } catch {} }
+function releaseWake() { try { wake && wake.release(); } catch {} wake = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (S.running) { requestWake(); if (S.endAt - Date.now() <= 0) complete(); else schedule(); }
+    render();
+  }
+});
+
+setInterval(() => {
+  if (S.running) {
+    if (S.endAt - Date.now() <= 0) complete();
+    else {
+      if (horizon - Date.now() < 120000) schedule();
+      render();
+    }
+  }
+}, 250);
+
+/* ---------- analytics ---------- */
+const COLORS = ['#ff5d73', '#ffb627', '#3ddc97', '#4cc9f0', '#a78bfa', '#ff8fab', '#b8f35e'];
+const dayKey = d => { d = new Date(d); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+const mins = ms => Math.round(ms / 60000);
+const hm = m => m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm';
+
+function drawStats() {
+  const byDay = {}, byHour = Array(24).fill(0);
+  log.forEach(s => {
+    const k = dayKey(s.t); byDay[k] = (byDay[k] || 0) + s.ms;
+    byHour[new Date(s.t - s.ms).getHours()] += s.ms;
+  });
+  const today = byDay[dayKey(Date.now())] || 0;
+  const total = log.reduce((a, s) => a + s.ms, 0);
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d); }
+  const week = days.reduce((a, d) => a + (byDay[dayKey(d)] || 0), 0);
+  let streak = 0; const c = new Date();
+  if (!byDay[dayKey(c)]) c.setDate(c.getDate() - 1);
+  while (byDay[dayKey(c)]) { streak++; c.setDate(c.getDate() - 1); }
+  const done = log.filter(s => s.done).length;
+  const avg = log.length ? mins(total / log.length) : 0;
+
+  const cards = [
+    ['Today', hm(mins(today)), COLORS[0]], ['This week', hm(mins(week)), COLORS[1]],
+    ['Day streak', streak, COLORS[2]], ['Sessions', log.length, COLORS[3]],
+    ['All time', hm(mins(total)), COLORS[4]], ['Avg session', hm(avg), COLORS[5]]
+  ];
+  $('cards').innerHTML = cards.map(([l, v, c]) => `<div class="stat" style="background:${c}"><b>${v}</b><span>${l}</span></div>`).join('');
+
+  const vals = days.map(d => mins(byDay[dayKey(d)] || 0)), mx = Math.max(1, ...vals);
+  $('week').innerHTML = days.map((d, i) =>
+    `<div class="col"><em>${vals[i] || ''}</em><i style="height:${(vals[i] / mx) * 100}%;background:${COLORS[i]}"></i>${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</div>`).join('');
+
+  const hmx = Math.max(1, ...byHour);
+  $('hours').innerHTML = byHour.map((v, h) =>
+    `<i title="${h}:00 · ${mins(v)} min" style="height:${Math.max(4, (v / hmx) * 100)}%;background:${v ? COLORS[3] : '#262626'};opacity:${v ? .35 + .65 * v / hmx : 1}"></i>`).join('');
+
+  const pct = log.length ? done / log.length : 0, R = 38, C = 2 * Math.PI * R;
+  $('ring').innerHTML = `<svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="${R}" fill="none" stroke="#262626" stroke-width="12"/>
+    <circle cx="48" cy="48" r="${R}" fill="none" stroke="${COLORS[2]}" stroke-width="12" stroke-linecap="round"
+    stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 48 48)"/></svg>
+    <div><p><span class="dot" style="background:${COLORS[2]}"></span>${done} completed</p>
+    <p><span class="dot" style="background:${COLORS[0]}"></span>${log.length - done} ended early</p></div>`;
+}
+
+let wipeArmed = 0;
+$('wipe').onclick = () => {
+  if (!wipeArmed) { wipeArmed = setTimeout(() => { wipeArmed = 0; $('wipe').textContent = 'Erase all data'; }, 4000); $('wipe').textContent = 'Tap again to confirm'; return; }
+  clearTimeout(wipeArmed); wipeArmed = 0; $('wipe').textContent = 'Erase all data';
+  log = []; save(LKEY, log); drawStats();
+};
+
+function tab(which) {
+  $('timer').classList.toggle('on', which === 'timer'); $('stats').classList.toggle('on', which === 'stats');
+  $('tTimer').classList.toggle('on', which === 'timer'); $('tStats').classList.toggle('on', which === 'stats');
+  if (which === 'stats') drawStats();
+}
+$('tTimer').onclick = () => tab('timer'); $('tStats').onclick = () => tab('stats');
+
+$('test').onclick = async () => {
+  try {
+    initEls(); alarmEl.currentTime = 0; await alarmEl.play();
+    $('note').textContent = 'Playing the end sound. If you hear nothing, raise your media volume and unmute the tab.';
+  } catch (e) { $('note').textContent = 'Sound blocked: ' + (e && e.name) + ' ' + (e && e.message || ''); }
+};
+
+/* ---------- boot: restore a running session ---------- */
+if (S.running) {
+  if (S.endAt - Date.now() <= 0) complete(); else { render(); $('note').textContent = 'Session restored. Tap anywhere to re-enable sound.'; document.addEventListener('pointerdown', () => schedule(), { once: true }); }
+}
+render(); drawStats();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>
